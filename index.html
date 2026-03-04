@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oppty Break Management V4.4</title>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <style>
+        :root { --bg: #f1f5f9; --card: #ffffff; --primary: #3b82f6; --text: #1e293b; --border: #e2e8f0; --danger: #ef4444; --success: #22c55e; }
+        body { margin:0; font-family:'Segoe UI', sans-serif; background:var(--bg); color:var(--text); }
+        .portal { display:none; padding:30px; max-width:1100px; margin:auto; }
+        .active { display:block; }
+        .card { background:var(--card); padding:20px; border-radius:12px; margin-bottom:15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid var(--border); }
+        .header { text-align:center; font-size:24px; font-weight:bold; color:var(--primary); margin-bottom:20px; }
+        .stat-box { display:inline-block; width:22%; background:var(--card); padding:15px; margin:1%; border-radius:10px; text-align:center; border:1px solid var(--border); vertical-align: top; }
+        .stat-box span { font-size:20px; font-weight:bold; color:var(--primary); }
+        .name-list { font-size: 11px; color: #64748b; margin-top: 5px; text-align: left; max-height: 60px; overflow-y: auto; line-height: 1.2; }
+        button { padding:10px 15px; border:none; border-radius:6px; background:var(--primary); color:white; cursor:pointer; margin:5px; font-weight:600; }
+        .logout { background:#64748b; }
+        .btn-danger { background:var(--danger); }
+        .btn-evening { background: #ea4335; }
+        input, select { padding:10px; border-radius:6px; border:1px solid var(--border); margin:5px; }
+        table { width:100%; border-collapse:collapse; }
+        th, td { padding:12px; border-bottom:1px solid var(--border); text-align:center; }
+        .timer-display { font-size:2.5rem; font-weight:800; font-family:monospace; color:var(--primary); text-align:center; }
+        .timer-exceeded { color:var(--danger); animation: pulse 1s infinite; }
+        .msg-box { padding:15px; border-radius:6px; margin-bottom:10px; font-weight:bold; text-align:center; display:none; position: relative; }
+        .msg-approved { background:#dcfce7; color:#166534; border:1px solid #bbf7d0; }
+        .msg-rejected { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; }
+        .close-msg { position: absolute; right: 10px; top: 10px; cursor: pointer; font-size: 18px; }
+        @keyframes pulse { 50% { opacity:0.5; } }
+    </style>
+</head>
+<body>
+
+<div id="loginPortal" class="portal active">
+    <div class="header">Oppty Break Management Cloud</div>
+    <div class="card" style="max-width:400px; margin:auto; text-align:center;">
+        <h3>Login</h3>
+        <input id="loginUser" placeholder="Username" style="width:90%"><br>
+        <input id="loginPass" type="password" placeholder="Password" style="width:90%"><br>
+        <button onclick="login()">Login</button>
+    </div>
+</div>
+
+<div id="adminPortal" class="portal">
+    <div class="header">Admin Dashboard</div>
+    <div class="stats-container">
+        <div class="stat-box">Total Users<br><span id="statTotal">0</span><div class="name-list" id="listTotal"></div></div>
+        <div class="stat-box">Working<br><span id="statWorking">0</span><div class="name-list" id="listWorking"></div></div>
+        <div class="stat-box">On Break<br><span id="statBreak">0</span><div class="name-list" id="listBreak"></div></div>
+        <div class="stat-box">On Leave (Today)<br><span id="statLeave">0</span><div class="name-list" id="listLeave"></div></div>
+    </div>
+    <div class="card">
+        <h3>Create Employee</h3>
+        <input id="newName" placeholder="Name"> <input id="newId" placeholder="ID">
+        <button onclick="createUser()">Create</button>
+    </div>
+    <div class="card">
+        <h3>Employee List</h3>
+        <table>
+            <thead><tr><th>Name</th><th>ID</th><th>Status</th><th>Edit</th><th>Delete</th></tr></thead>
+            <tbody id="adminTable"></tbody>
+        </table>
+    </div>
+    <div class="card"><h3>Leave Requests</h3><div id="leaveRequests"></div></div>
+    <div class="card">
+        <h3>Reports</h3>
+        <button onclick="exportExcel()">Download Excel (.xlsx)</button>
+        <button class="btn-evening" onclick="sendEveningReport()">Send Daily Evening Report to Sanjay</button>
+    </div>
+    <button class="logout" onclick="logout()">Logout</button>
+</div>
+
+<div id="userPortal" class="portal">
+    <div class="header">Employee Dashboard</div>
+    <div id="leaveStatusMsg" class="msg-box"><span class="close-msg" onclick="dismissMsg()">×</span><span id="msgContent"></span></div>
+    
+    <div class="card">
+        <p>Date & Time: <span id="liveClock"></span></p>
+        <p>Status: <b id="userStatus"></b> | Balance: <b id="leaveBalanceDisplay"></b></p>
+        <button onclick="checkIn()">Check In</button>
+        <button onclick="checkOut()">Check Out</button>
+    </div>
+
+    <div class="card">
+        <h3>Calendar & Leave</h3>
+        <input type="date" id="calendarPicker" style="width:200px">
+        <select id="leaveType"><option>Casual</option><option>Sick</option></select>
+        <button onclick="applyLeave()">Apply Leave</button>
+    </div>
+
+    <div class="card">
+        <h3>Break Control</h3>
+        <select id="breakType">
+            <option value="Short Break">Short Break (15m)</option>
+            <option value="Long Break">Long Break (1h)</option>
+        </select>
+        <button onclick="startBreak()">Start Break</button>
+        <button onclick="endBreak()">End Break</button>
+        <div id="timerBox" style="display:none; text-align:center;">
+            <div class="timer-display" id="breakCountdown">00:00</div>
+            <div id="lopWarning" style="color:red; display:none; font-weight:bold;">LOSS OF PAY APPLIED</div>
+        </div>
+    </div>
+    <div class="card"><h3>Team Overview</h3><div id="statusList"></div></div>
+    <button class="logout" onclick="logout()">Logout</button>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, set, onValue, get, child } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyAvOjGGgnWNvIUL0hS50vwCaB9kGelQ88c",
+        authDomain: "oppty-bms.firebaseapp.com",
+        databaseURL: "https://oppty-bms-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "oppty-bms",
+        storageBucket: "oppty-bms.firebasestorage.app",
+        messagingSenderId: "98848898456",
+        appId: "1:98848898456:web:c3493d3106d56227bcbfed"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    window.users = [];
+    window.currentUser = null;
+    let breakInterval = null;
+    const BREAK_LIMITS = { "Short Break": 15, "Long Break": 60 };
+    const TARGET_MAIL = "sanjaytirumalasetti@gmail.com";
+
+    // --- CRITICAL INITIALIZATION & SESSION PERSISTENCE ---
+    const dbRef = ref(db);
+    onValue(ref(db, 'users'), (snapshot) => {
+        const data = snapshot.val();
+        if (!data || !data.some(u => u.username === 'admin')) {
+            const initialAdmin = [{username: "admin", password: "admin123", role: "admin", name: "System Admin"}];
+            set(ref(db, 'users'), initialAdmin);
+            window.users = initialAdmin;
+        } else {
+            window.users = data;
+        }
+
+        // Restore Session on Refresh
+        const savedUserJSON = sessionStorage.getItem("oppty_session");
+        if (savedUserJSON && !window.currentUser) {
+            const savedUser = JSON.parse(savedUserJSON);
+            const userExists = window.users.find(u => u.username === savedUser.username);
+            if (userExists) {
+                window.currentUser = userExists;
+                document.querySelectorAll(".portal").forEach(p => p.classList.remove("active"));
+                document.getElementById(window.currentUser.role === "admin" ? "adminPortal" : "userPortal").classList.add("active");
+            }
+        }
+
+        if (window.currentUser) {
+            window.currentUser = window.users.find(u => u.username === window.currentUser.username);
+            window.currentUser.role === "admin" ? loadAdmin() : loadUser();
+        }
+    });
+
+    window.save = function() { set(ref(db, 'users'), window.users); };
+
+    // --- AUTHENTICATION ---
+    window.login = function() {
+        let u = document.getElementById("loginUser").value;
+        let p = document.getElementById("loginPass").value;
+        let user = window.users.find(x => x.username === u && x.password === p);
+        
+        if(user){
+            window.currentUser = user;
+            sessionStorage.setItem("oppty_session", JSON.stringify(user));
+            document.querySelectorAll(".portal").forEach(p => p.classList.remove("active"));
+            document.getElementById(user.role === "admin" ? "adminPortal" : "userPortal").classList.add("active");
+            user.role === "admin" ? loadAdmin() : loadUser();
+        } else alert("Invalid Login. Default is admin / admin123");
+    };
+
+    window.logout = function() { 
+        sessionStorage.removeItem("oppty_session");
+        location.reload(); 
+    };
+
+    // --- ADMIN FUNCTIONS ---
+    window.createUser = function() {
+        let name = document.getElementById("newName").value;
+        let id = document.getElementById("newId").value;
+        if(!name || !id) return alert("Fill all fields");
+        window.users.push({
+            username: name.toLowerCase().replace(/\s/g,''), password: "1234", role: "user",
+            name: name, empId: id, status: "Available", leaveBalance: 12, 
+            breaks: [], leave: null, limitExceeded: false, lossOfPay: false,
+            msgSeen: true, leaveDate: ""
+        });
+        window.save();
+        document.getElementById("newName").value = "";
+        document.getElementById("newId").value = "";
+    };
+
+    function loadAdmin() {
+        let stats = { Total: [], Working: [], Break: [], Leave: [] };
+        let today = new Date().toISOString().split('T')[0];
+        const adminTable = document.getElementById("adminTable");
+        adminTable.innerHTML = "";
+        
+        window.users.filter(u => u.role === "user").forEach((u) => {
+            stats.Total.push(u.name);
+            let isOnLeave = (u.leave === "Approved" && u.leaveDate === today);
+            let curStatus = isOnLeave ? "Leave" : u.status;
+            if(curStatus === "Available") stats.Working.push(u.name);
+            if(curStatus === "Break") stats.Break.push(u.name);
+            if(curStatus === "Leave") stats.Leave.push(u.name);
+            let stDisplay = u.lossOfPay ? '<b style="color:red">LOP</b>' : (u.limitExceeded ? '<b style="color:red">EXCEEDED</b>' : curStatus);
+            adminTable.innerHTML += `<tr><td>${u.name}</td><td>${u.empId}</td><td>${stDisplay}</td>
+            <td><button onclick="editUser('${u.empId}')">Edit</button></td>
+            <td><button class="btn-danger" onclick="deleteUser('${u.empId}')">Delete</button></td></tr>`;
+        });
+        ["Total", "Working", "Break", "Leave"].forEach(k => {
+            document.getElementById(`stat${k}`).innerText = stats[k].length;
+            document.getElementById(`list${k}`).innerHTML = stats[k].join(", ");
+        });
+        loadLeaves();
+    }
+
+    window.editUser = function(id) {
+        let u = window.users.find(x => x.empId === id);
+        let n = prompt("Edit Name", u.name);
+        if(n) { u.name = n; window.save(); }
+    };
+
+    window.deleteUser = function(id) {
+        if(confirm("Delete user?")) { window.users = window.users.filter(u => u.empId !== id); window.save(); }
+    };
+
+    function loadLeaves() {
+        const leaveRequests = document.getElementById("leaveRequests");
+        leaveRequests.innerHTML = "";
+        window.users.forEach(u => {
+            if(u.leave === "Pending") {
+                leaveRequests.innerHTML += `<p>${u.name} (Date: ${u.leaveDate}) 
+                <button onclick="approve('${u.empId}')">Approve</button> <button onclick="reject('${u.empId}')">Reject</button></p>`;
+            }
+        });
+    }
+
+    window.approve = function(id) {
+        let u = window.users.find(x => x.empId === id);
+        u.leave = "Approved"; u.msgSeen = false; u.leaveBalance--; window.save();
+    };
+
+    window.reject = function(id) {
+        let u = window.users.find(x => x.empId === id);
+        u.leave = "Rejected"; u.msgSeen = false; window.save();
+    };
+
+    // --- EMPLOYEE FUNCTIONS ---
+    function loadUser() {
+        if(!window.clockInterval) {
+            window.clockInterval = setInterval(() => document.getElementById("liveClock").innerText = new Date().toLocaleString(), 1000);
+        }
+        let today = new Date().toISOString().split('T')[0];
+        let displayStatus = (window.currentUser.leave === "Approved" && window.currentUser.leaveDate === today) ? "Leave" : window.currentUser.status;
+        document.getElementById("userStatus").innerText = displayStatus;
+        document.getElementById("leaveBalanceDisplay").innerText = window.currentUser.leaveBalance;
+        const msgBox = document.getElementById("leaveStatusMsg");
+        if(window.currentUser.leave && window.currentUser.leave !== "Pending" && !window.currentUser.msgSeen) {
+            msgBox.style.display = "block";
+            msgBox.className = "msg-box " + (window.currentUser.leave === "Approved" ? "msg-approved" : "msg-rejected");
+            document.getElementById("msgContent").innerText = window.currentUser.leave === "Approved" ? "Your leave is approved" : "Your leave is rejected";
+        } else { msgBox.style.display = "none"; }
+        refreshStatusList();
+        if(window.currentUser.status === "Break" && window.currentUser.breakEndGoal) {
+            document.getElementById("timerBox").style.display = "block";
+            if(!breakInterval) breakInterval = setInterval(updateCountdown, 1000);
+        } else {
+            document.getElementById("timerBox").style.display = "none";
+            clearInterval(breakInterval); breakInterval = null;
+        }
+    }
+
+    window.dismissMsg = function() { window.currentUser.msgSeen = true; window.save(); };
+
+    window.applyLeave = function() {
+        let date = document.getElementById("calendarPicker").value;
+        if(!date) return alert("Select a date");
+        window.currentUser.leave = "Pending";
+        window.currentUser.leaveDate = date;
+        window.currentUser.msgSeen = false;
+        window.save();
+    };
+
+    window.startBreak = function() {
+        let type = document.getElementById("breakType").value;
+        window.currentUser.status = "Break";
+        window.currentUser.currentBreakType = type;
+        window.currentUser.breakStart = new Date().getTime();
+        window.currentUser.breakEndGoal = window.currentUser.breakStart + (BREAK_LIMITS[type] * 60000);
+        window.save();
+    };
+
+    function updateCountdown() {
+        if(!window.currentUser || !window.currentUser.breakEndGoal) return;
+        let dist = window.currentUser.breakEndGoal - new Date().getTime();
+        let abs = Math.abs(dist);
+        let m = Math.floor(abs/60000), s = Math.floor((abs%60000)/1000);
+        let display = document.getElementById("breakCountdown");
+        display.innerText = (dist < 0 ? "-" : "") + `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+        if(dist < 0) {
+            display.classList.add("timer-exceeded");
+            if(!window.currentUser.limitExceeded) { window.currentUser.limitExceeded = true; window.save(); alert("Limit Exceeded!"); }
+            if(window.currentUser.currentBreakType === "Long Break" && !window.currentUser.lossOfPay) {
+                window.currentUser.lossOfPay = true;
+                window.save();
+            }
+        }
+    }
+
+    window.endBreak = function() {
+        window.currentUser.status = "Available";
+        window.currentUser.limitExceeded = false;
+        window.currentUser.breakEndGoal = null;
+        window.currentUser.lossOfPay = false;
+        window.save();
+    };
+
+    window.checkIn = function() { window.currentUser.status = "Available"; window.save(); };
+    window.checkOut = function() { window.currentUser.status = "Offline"; window.save(); };
+
+    function refreshStatusList() {
+        const list = document.getElementById("statusList");
+        list.innerHTML = "";
+        let today = new Date().toISOString().split('T')[0];
+        window.users.filter(u => u.role === "user").forEach(u => {
+            let s = (u.leave === "Approved" && u.leaveDate === today) ? "Leave" : u.status;
+            list.innerHTML += `<p>${u.name} - <b>${s}</b></p>`;
+        });
+    }
+
+    // --- REPORTING ---
+    window.exportExcel = function() {
+        let data = [["Name","ID","Status","LOP Applied"]];
+        window.users.filter(u => u.role === "user").forEach(u => data.push([u.name, u.empId, u.status, u.lossOfPay?"Yes":"No"]));
+        let ws = XLSX.utils.aoa_to_sheet(data);
+        let wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Report");
+        XLSX.writeFile(wb, "Oppty_Full_Report.xlsx");
+    };
+
+    window.sendEveningReport = function() {
+        window.exportExcel();
+        let today = new Date().toLocaleDateString();
+        let body = `Oppty Evening Report Summary - ${today} %0D%0A %0D%0A`;
+        window.users.filter(u => u.role === "user").forEach(u => {
+            body += `- ${u.name}: ${u.status} | LOP: ${u.lossOfPay ? "YES" : "NO"} %0D%0A`;
+        });
+        body += `%0D%0A Please attach the downloaded Excel file to this mail.`;
+        window.location.href = `mailto:${TARGET_MAIL}?subject=Evening Report ${today}&body=${body}`;
+    };
+</script>
+</body>
+</html>
